@@ -4,11 +4,12 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
-  CalendarClock, Calculator, ChevronLeft, CircleCheck, ClipboardList, Clock, FlaskConical, LogIn, LogOut, PencilLine,
+  CalendarClock, Calculator, ChevronLeft, CircleCheck, ClipboardList, Clock, CloudFog, FlaskConical, LogIn, LogOut, PencilLine,
   PlayCircle, RotateCcw, Sigma, TrainFront, TriangleAlert, Users, X,
 } from "lucide-react";
 import { useAuth } from "../auth";
 import { dayLabel, hhmm } from "../lib";
+import { NotificationBell } from "./fog";
 import { HINDI } from "../stations";
 
 export function Logo({ className = "h-8 w-8" }) {
@@ -29,6 +30,7 @@ export function areaOf(pathname, search = "") {
   if (pathname.startsWith("/operator")) return "official";
   if (new URLSearchParams(search).has("demo")) return "demo";     // e.g. a simulated crew opened from the Demo
   if (pathname.startsWith("/demo") || pathname.startsWith("/lab") || pathname.startsWith("/how")) return "demo";
+  if (["/fog/lab", "/fog/judge", "/fog/evidence"].some((p) => pathname.startsWith(p))) return "demo";
   return "passenger";
 }
 
@@ -66,6 +68,8 @@ export function Layout({ children, wide = false }) {
               <NavLink to="/demo" className={nav} title="Guided demo"><PlayCircle className="h-4 w-4" aria-hidden /><span className="hidden md:inline">Guided demo</span></NavLink>
               <NavLink to="/lab" className={nav} title="Test lab"><FlaskConical className="h-4 w-4" aria-hidden /><span className="hidden md:inline">Test lab</span></NavLink>
               <NavLink to="/how" className={nav} title="How it works"><Sigma className="h-4 w-4" aria-hidden /><span className="hidden md:inline">How it works</span></NavLink>
+              <NavLink to="/fog" className={nav} title="Fog Mode: protect a connection"><CloudFog className="h-4 w-4" aria-hidden /><span className="hidden lg:inline">Fog Mode</span></NavLink>
+              <NotificationBell />
               <button onClick={() => setDemoOpen(true)} title="Your private demo"
                 className="flex h-9 items-center gap-1 rounded-lg px-2 text-white/80 hover:bg-white/10 hover:text-white">
                 <Users className="h-4 w-4" aria-hidden /><span className="hidden lg:inline">Demo code</span>
@@ -77,6 +81,8 @@ export function Layout({ children, wide = false }) {
             </>}
             {area === "passenger" && <>
               <NavLink to="/" className={nav} end title="Trains"><TrainFront className="h-4 w-4" aria-hidden /><span className="hidden md:inline">Trains</span></NavLink>
+              <NavLink to="/fog" className={nav} title="Fog Mode: protect a connection"><CloudFog className="h-4 w-4" aria-hidden /><span className="hidden md:inline">Fog Mode</span></NavLink>
+              <NotificationBell />
               {isOperator && <NavLink to="/operator" className={nav} title="My train"><ClipboardList className="h-4 w-4" aria-hidden /><span className="hidden md:inline">My train</span></NavLink>}
               <NavLink to="/demo" className={nav} title="Demo"><PlayCircle className="h-4 w-4" aria-hidden /><span className="hidden md:inline">Demo</span></NavLink>
             </>}
