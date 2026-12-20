@@ -1,5 +1,7 @@
 """RailPulse API."""
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,3 +44,22 @@ for r in (auth.router, passenger.router, operator.router, admin.router, demo.rou
 @app.get("/api/health")
 def health():
     return {"status": "ok", "database": engine.dialect.name}
+
+
+# On AWS the built website ships inside the API Lambda (STATIC_DIR), so one API Gateway address serves
+# both the app and /api. Declared last: every /api route above wins; unknown /api paths stay 404.
+_static_env = os.getenv("STATIC_DIR", "")
+if _static_env and Path(_static_env).is_dir():
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    _static = Path(_static_env).resolve()
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def website(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        target = (_static / full_path).resolve()
+        if full_path and target.is_file() and _static in target.parents:
+            return FileResponse(target)
+        return FileResponse(_static / "index.html")
