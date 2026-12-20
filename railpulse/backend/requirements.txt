@@ -1,0 +1,11 @@
+# AWS Lambda build (aws/template.yaml: sam build). Same as ../requirements.txt without the local web
+# server, plus Mangum (Lambda <-> FastAPI). boto3 comes with the Lambda Python runtime.
+# Keep in step with ../requirements.txt (tests/test_aws.py checks this).
+fastapi==0.165.1
+sqlalchemy>=2.0.36,<2.1
+psycopg[binary]>=3.2
+pydantic[email]>=2.9,<3
+pyjwt>=2.9
+bcrypt>=4.2
+python-dotenv>=1.0
+mangum>=0.19
