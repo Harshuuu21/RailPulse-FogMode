@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api", tags=["read"])
 def _demo_runs(db: Session, sandbox: str):
     return (select(TrainRun).join(Train)
             .where(TrainRun.status != "ARCHIVED", TrainRun.sandbox_code == sandbox,
-                   or_(TrainRun.scenario.is_(None), ~(TrainRun.scenario.like("lab:%") | TrainRun.scenario.like("guide:%"))))
+                   or_(TrainRun.scenario.is_(None), ~(TrainRun.scenario.like("lab:%") | TrainRun.scenario.like("guide:%") | TrainRun.scenario.like("fog:%"))))
             .options(selectinload(TrainRun.train), selectinload(TrainRun.operator)))
 
 
