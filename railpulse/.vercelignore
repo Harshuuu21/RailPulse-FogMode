@@ -1,0 +1,20 @@
+# Never upload secrets or local-only files to Vercel (the CLI does not read .gitignore).
+.env
+.env.*
+!.env.example
+.claude/
+.git/
+**/.venv/
+**/node_modules/
+frontend/dist/
+**/__pycache__/
+*.pyc
+*.db
+**/.pytest_cache/
+.DS_Store
+backend/tests/
+CLAUDE.md
+docs/
+
+# Video project (local only)
+video/
