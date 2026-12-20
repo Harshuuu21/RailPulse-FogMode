@@ -43,6 +43,24 @@ export function saveSandbox(code) {
   }
 }
 
+// ───────────── guest key (Fog Mode) ─────────────
+// A guest passenger's protected journeys belong to this browser: a random key kept here and sent as
+// X-Guest-Key (the server stores only its hash). Signing in uses the account instead.
+const GUEST_KEY = "railpulse.guestKey";
+
+export function guestKey() {
+  try {
+    let k = localStorage.getItem(GUEST_KEY);
+    if (!k) {
+      k = `g-${newId()}`.replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
+      localStorage.setItem(GUEST_KEY, k);
+    }
+    return k;
+  } catch {
+    return null;
+  }
+}
+
 // ───────────── API ─────────────
 export class ApiError extends Error {
   constructor(status, message, detail) {
@@ -59,6 +77,7 @@ export async function api(path, { method = "GET", body, token } = {}) {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(loadSandbox() ? { "X-Sandbox": loadSandbox() } : {}),
+      ...(!token && guestKey() ? { "X-Guest-Key": guestKey() } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
