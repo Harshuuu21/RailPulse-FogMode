@@ -470,6 +470,12 @@ def evaluate(db: Session, j: ProtectedJourney, real_now: datetime | None = None,
     j.view_cache = json.dumps(view, default=str)
     j.input_hash = h
     db.commit()
+    if created:                      # new push alerts go out by SMS / email; failures are recorded, never raised
+        from . import notify
+        try:
+            view["deliveries"] = notify.deliver_pending(db, j)
+        except Exception:  # noqa: BLE001
+            db.rollback()
     view["alerts_unread"] = unread_count(db, [j.id])
     return view
 
@@ -664,6 +670,16 @@ def timeline(db: Session, j: ProtectedJourney) -> list[dict]:
     for al in db.execute(select(JourneyAlert).where(JourneyAlert.journey_id == j.id)).scalars():
         items.append({"at": iso(al.journey_time), "type": "ALERT", "alert_type": al.type, "severity": al.severity,
                       "title": al.title, "text": al.message, "push": al.push})
+    from . import notify
+    alert_time = {al.id: al.journey_time for al in db.execute(
+        select(JourneyAlert).where(JourneyAlert.journey_id == j.id)).scalars()}
+    for d, c in notify.deliveries(db, [j.id]):
+        how = "SMS" if d.channel == "SMS" else "Email"
+        via = "Amazon SNS" if d.provider == "sns" else "local log, not sent"
+        verb = {"SENT": "sent" if d.provider == "sns" else "logged", "FAILED": "failed", "SKIPPED": "skipped"}[d.status]
+        items.append({"at": iso(alert_time.get(d.alert_id) or d.created_at), "type": "DELIVERY", "status": d.status,
+                      "text": f"{how} {verb} to {c.masked} ({via})" + (f": {d.detail}" if d.detail else "")
+                              + (" · test message" if d.alert_id is None else "")})
     for ac in db.execute(select(JourneyActivity).where(JourneyActivity.journey_id == j.id)).scalars():
         items.append({"at": iso(ac.journey_time or ac.created_at), "type": "ACTIVITY", "kind": ac.kind, "text": ac.text})
     for rid, label in ((j.t1_run_id, "Train 1"), (j.t2_run_id, "Train 2")):
