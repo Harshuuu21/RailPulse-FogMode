@@ -11,6 +11,10 @@ import OperatorHome from "./pages/OperatorHome";
 import PassengerHome from "./pages/PassengerHome";
 import StationBoard from "./pages/StationBoard";
 import TrainView from "./pages/TrainView";
+import Evidence from "./pages/Evidence";
+import { FogLab, JudgeMode } from "./pages/FogLab";
+import { Alerts, FogHome, FogPlan, SharedJourney } from "./pages/FogPages";
+import JourneyPage from "./pages/JourneyPage";
 
 function Preparing({ error }) {
   return (
@@ -71,6 +75,14 @@ export default function App() {
           <Route path="/operator/run/:id" element={<Entered operator><OperatorConsole key="crew" /></Entered>} />
           <Route path="/demo" element={<Entered><DemoHome /></Entered>} />
           <Route path="/demo/run/:id" element={<Entered operator><OperatorConsole key="demo" demo /></Entered>} />
+          <Route path="/fog" element={<Entered><FogHome /></Entered>} />
+          <Route path="/fog/plan" element={<Entered><FogPlan /></Entered>} />
+          <Route path="/fog/lab" element={<Entered><FogLab /></Entered>} />
+          <Route path="/fog/judge" element={<Entered><JudgeMode /></Entered>} />
+          <Route path="/fog/evidence" element={<Entered><Evidence /></Entered>} />
+          <Route path="/journeys/:id" element={<Entered><JourneyPage /></Entered>} />
+          <Route path="/alerts" element={<Entered><Alerts /></Entered>} />
+          <Route path="/s/:token" element={<SharedJourney />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </BrowserRouter>
