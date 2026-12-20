@@ -97,7 +97,7 @@ class TrainRun(Base):
     run_date: Mapped[date] = mapped_column(Date, index=True)
     scheduled_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     operator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="SCHEDULED")  # SCHEDULED|RUNNING|COMPLETED|ARCHIVED
+    status: Mapped[str] = mapped_column(String(20), default="SCHEDULED")  # SCHEDULED|RUNNING|COMPLETED|CANCELLED|ARCHIVED
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # demo / simulation (all nullable or defaulted, so older rows stay valid)
     sandbox_code: Mapped[str | None] = mapped_column(String(12), index=True, nullable=True)
@@ -157,3 +157,147 @@ class EtaRevision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     cause: Mapped[RunEvent | None] = relationship()
+
+
+# ───────────────────────────── Fog Mode (connection protection) ─────────────────────────────
+# Mutable state lives on ProtectedJourney (its current status) and FogScenario (the simulation).
+# What happened over time is append-style: assessments, alerts and activity rows are only ever added
+# (alerts get read/acknowledged timestamps, nothing else changes).
+
+class FogScenario(Base):
+    """Simulation only: a group of train runs sharing ONE journey clock (so two trains are always compared
+    at the same moment), a fog intensity and a fog region. Driven from the Fog Lab or Judge Mode."""
+    __tablename__ = "fog_scenarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sandbox_code: Mapped[str | None] = mapped_column(String(12), index=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="LAB")              # LAB | JUDGE
+    title: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(12), default="ACTIVE")        # ACTIVE | ARCHIVED
+    clock_now: Mapped[datetime] = mapped_column(DateTime(timezone=True))     # scenario time (paused clock)
+    fog_intensity: Mapped[float] = mapped_column(Float, default=0.0)         # 0 clear .. 1 dense
+    fog_region: Mapped[str] = mapped_column(Text, default="[]")              # JSON list of station codes
+    t1_run_id: Mapped[int | None] = mapped_column(ForeignKey("train_runs.id"), nullable=True)
+    t2_run_id: Mapped[int | None] = mapped_column(ForeignKey("train_runs.id"), nullable=True)
+    runs: Mapped[str] = mapped_column(Text, default="[]")                    # JSON list of member run ids
+    step: Mapped[int] = mapped_column(Integer, default=0)                    # Judge Mode: steps played
+    log: Mapped[str] = mapped_column(Text, default="[]")                     # JSON: what happened, step by step
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StationTransferProfile(Base):
+    """How long a change of trains typically takes at a station. Simulated unless `verified`."""
+    __tablename__ = "station_transfer_profiles"
+    station_code: Mapped[str] = mapped_column(ForeignKey("stations.code"), primary_key=True)
+    transfer_min: Mapped[float] = mapped_column(Float)
+    lo_min: Mapped[float] = mapped_column(Float)
+    hi_min: Mapped[float] = mapped_column(Float)
+    platforms: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(20), default="simulation")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ProtectedJourney(Base):
+    """A passenger's connection that RailPulse watches: Train 1 into the interchange, Train 2 out of it.
+
+    Status is split three ways (they answer different questions):
+      journey_status     is RailPulse watching it?          MONITORING | PAUSED | STOPPED | COMPLETED
+      connection_outcome what really happened?              PENDING | LIKELY_MADE | MISSED_CONFIRMED | SWITCHED
+      risk_level         what do we expect?                 UNKNOWN | LIKELY_SAFE | WATCH | AT_RISK | HIGH_RISK | CRITICAL
+    """
+    __tablename__ = "protected_journeys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    guest_key_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    sandbox_code: Mapped[str | None] = mapped_column(String(12), index=True, nullable=True)
+    scenario_id: Mapped[int | None] = mapped_column(ForeignKey("fog_scenarios.id"), nullable=True)
+    t1_run_id: Mapped[int] = mapped_column(ForeignKey("train_runs.id"))
+    t2_run_id: Mapped[int] = mapped_column(ForeignKey("train_runs.id"))
+    original_t2_run_id: Mapped[int | None] = mapped_column(ForeignKey("train_runs.id"), nullable=True)
+    interchange_code: Mapped[str] = mapped_column(ForeignKey("stations.code"))
+    destination_code: Mapped[str] = mapped_column(ForeignKey("stations.code"))
+    arr_platform: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    dep_platform: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    transfer_preset: Mapped[str] = mapped_column(String(20), default="LIGHT")
+    walking_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    buffer_min: Mapped[float] = mapped_column(Float, default=10.0)
+    home_by: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    journey_status: Mapped[str] = mapped_column(String(12), default="MONITORING")
+    connection_outcome: Mapped[str] = mapped_column(String(20), default="PENDING")
+    risk_level: Mapped[str] = mapped_column(String(12), default="UNKNOWN")
+    decision_state: Mapped[str] = mapped_column(String(20), default="MONITOR")
+    wait_or_act: Mapped[str] = mapped_column(String(20), default="MONITOR")
+    recommended_action: Mapped[str] = mapped_column(String(24), default="CONTINUE_MONITORING")
+    p_miss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fog_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    recommended_alt_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)        # last alert snapshot (JSON)
+    view_cache: Mapped[str | None] = mapped_column(Text, nullable=True)      # last full evaluation (JSON)
+    input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ConnectionAssessment(Base):
+    """One evaluation whose outcome changed (risk, action, Fog Mode, Plan B...). The journey's timeline."""
+    __tablename__ = "connection_assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    journey_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    p_miss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    risk_level: Mapped[str] = mapped_column(String(12))
+    margin_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    delay_budget_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    data_confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fog_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    action: Mapped[str] = mapped_column(String(24))
+    wait_or_act: Mapped[str] = mapped_column(String(20))
+    decision_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recommended_alt_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    arr_p50: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dep_p50: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    home_p90: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JourneyAlert(Base):
+    """A notification. `idempotency_key` is unique: re-evaluating unchanged inputs can never duplicate one."""
+    __tablename__ = "journey_alerts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    type: Mapped[str] = mapped_column(String(30))
+    severity: Mapped[str] = mapped_column(String(12))
+    title: Mapped[str] = mapped_column(String(160))
+    message: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(String(24), default="")
+    push: Mapped[bool] = mapped_column(Boolean, default=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    journey_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JourneyActivity(Base):
+    """What the passenger did: started, paused, resumed, changed settings, switched trains, shared."""
+    __tablename__ = "journey_activity"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    text: Mapped[str] = mapped_column(Text)
+    journey_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JourneyShareLink(Base):
+    """Read-only link for family. Only a hash of the token is stored; revoking sets revoked_at."""
+    __tablename__ = "journey_share_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
