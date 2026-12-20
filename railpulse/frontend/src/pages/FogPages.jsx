@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BarChart3, Bell, ChevronRight, CloudFog, FlaskConical, Gavel, Plus, ShieldCheck, TrainFront } from "lucide-react";
 import { useAuth } from "../auth";
-import { hhmm, usePoll } from "../lib";
+import { API_BASE, hhmm, usePoll } from "../lib";
 import { Card, ErrorNote, Eyebrow, Layout, Logo, Skeleton, TrainPlate } from "../components/ui";
 import { FogChip, OUTCOME, RiskChip, STATUS, pct } from "../components/fog";
 
@@ -191,6 +191,15 @@ export function Alerts() {
                 <div className="text-xs text-slate-500">{hhmm(it.journey_time)} · {it.journey}{!it.push && " · quiet"}</div>
               </div>
               <p className="mt-1 text-sm text-slate-700">{it.message}</p>
+              {it.deliveries?.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {it.deliveries.map((d, i) => (
+                    <span key={i} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${d.status === "SENT" ? "bg-[#e7f6ec] text-go" : d.status === "FAILED" ? "bg-[#fdeaea] text-stop" : "bg-slate-100 text-slate-500"}`}>
+                      {d.channel === "SMS" ? "SMS" : "Email"} {d.provider === "sns" ? d.status.toLowerCase() : d.status === "SENT" ? "logged" : d.status.toLowerCase()} · {d.to}{d.provider === "sns" ? " · Amazon SNS" : " · not sent (AWS not set up)"}
+                    </span>
+                  ))}
+                </div>
+              )}
             </Link>
           ))}
         </div>
@@ -202,7 +211,7 @@ export function Alerts() {
 // ───────────── family link (public, no sign-in) ─────────────
 export function SharedJourney() {
   const { token } = useParams();
-  const s = usePoll(() => fetch(`/api/share/${token}`).then(async (r) => {
+  const s = usePoll(() => fetch(`${API_BASE}/api/share/${token}`).then(async (r) => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || "This link has expired or was revoked.");
     return d;
