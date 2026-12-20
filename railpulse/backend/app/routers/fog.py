@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import fog_lab, journeys
+from .. import fog_lab, journeys, notify
 from ..db import aware, get_db, utcnow
 from ..deps import sandbox_code
 from ..engine.baselines import run_backtest
@@ -237,6 +237,13 @@ def alerts(include_silent: bool = True, db: Session = Depends(get_db), sandbox: 
               "severity": a.severity, "title": a.title, "message": a.message, "push": a.push,
               "action": a.action, "journey_time": journeys.iso(a.journey_time), "created_at": journeys.iso(a.created_at),
               "read": a.read_at is not None} for a in db.execute(q).scalars()]
+    sent: dict[int, list] = {}
+    for d, c in notify.deliveries(db, ids):
+        if d.alert_id is not None:
+            sent.setdefault(d.alert_id, []).append({"channel": d.channel, "status": d.status, "provider": d.provider,
+                                                    "to": c.masked})
+    for it in items:
+        it["deliveries"] = sent.get(it["id"], [])
     return {"unread": journeys.unread_count(db, ids), "items": items}
 
 
@@ -361,6 +368,56 @@ def fog_config():
 def monitor(db: Session = Depends(get_db), _: User | None = Depends(optional_user)):
     """Run one monitoring pass now (what scripts/monitor_journeys.py does on a schedule)."""
     return fog_lab.monitor_once(db)
+
+
+# ───────────── SMS / email alerts (Amazon SNS) ─────────────
+
+class ContactIn(BaseModel):
+    channel: Literal["SMS", "EMAIL"]
+    address: str = Field(min_length=3, max_length=254)
+
+
+@router.get("/notify/status")
+def notify_status():
+    """Which delivery driver is active: Amazon SNS, or the local log that sends nothing."""
+    return notify.status()
+
+
+@router.get("/journeys/{public_id}/contacts")
+def list_contacts(public_id: str, db: Session = Depends(get_db), user: User | None = Depends(optional_user),
+                  gk: str | None = Depends(guest_key)):
+    j = journeys.get_journey(db, public_id, user, gk)
+    cs = notify.contacts(db, j)
+    by_id = {c.id: c for c in cs}
+    recent = [notify.delivery_view(d, c) for d, c in notify.deliveries(db, [j.id]) if c.id in by_id][-20:]
+    return {"status": notify.status(), "contacts": [notify.contact_view(c) for c in cs], "recent": recent[::-1]}
+
+
+@router.post("/journeys/{public_id}/contacts")
+def add_contact(public_id: str, body: ContactIn, db: Session = Depends(get_db),
+                user: User | None = Depends(optional_user), gk: str | None = Depends(guest_key)):
+    j = journeys.get_journey(db, public_id, user, gk)
+    c = notify.add_contact(db, j, body.channel, body.address)
+    now = journeys.journey_clock(db, j)
+    journeys.activity(db, j, "CONTACT_ADDED", f"Alerts will also go to {c.masked} by "
+                                              f"{'SMS' if c.channel == 'SMS' else 'email'}.", now)
+    db.commit()
+    return notify.contact_view(c)
+
+
+@router.delete("/journeys/{public_id}/contacts/{contact_id}")
+def remove_contact(public_id: str, contact_id: int, db: Session = Depends(get_db),
+                   user: User | None = Depends(optional_user), gk: str | None = Depends(guest_key)):
+    j = journeys.get_journey(db, public_id, user, gk)
+    notify.remove_contact(db, j, contact_id)
+    return {"ok": True}
+
+
+@router.post("/journeys/{public_id}/contacts/{contact_id}/test")
+def test_contact(public_id: str, contact_id: int, db: Session = Depends(get_db),
+                 user: User | None = Depends(optional_user), gk: str | None = Depends(guest_key)):
+    j = journeys.get_journey(db, public_id, user, gk)
+    return notify.send_test(db, j, contact_id)
 
 
 # Declared last: this catch-all path would otherwise swallow /switch and /share.
