@@ -40,6 +40,12 @@ class Settings:
     # Demo only: after this many minutes without any recorded activity, the next visit starts fresh
     # demo journeys (old ones are archived, never deleted). 0 turns it off.
     demo_auto_reset_min: int = int(os.getenv("DEMO_AUTO_RESET_MINUTES", "60"))
+    # Fog Mode notifications outside the app. "log" (default) records what would be sent without
+    # sending anything; "sns" sends SMS and email through Amazon SNS.
+    notify_driver: str = os.getenv("NOTIFY_DRIVER", "log").strip().lower()
+    aws_region: str = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "ap-south-1"))
+    sns_topic_arn: str = os.getenv("SNS_TOPIC_ARN", "").strip()       # email alerts (subscriptions filter by journey)
+    sms_daily_limit: int = int(os.getenv("SMS_DAILY_LIMIT", "20"))     # per journey, protects against runaway cost
 
 
 settings = Settings()
