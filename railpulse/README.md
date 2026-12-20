@@ -6,6 +6,8 @@ Indian Railways passengers rarely know when a delayed train will actually arrive
 
 > Where Is My Train tells you where the train is. RailPulse tells you when it will reach *your* station, why, and who said so. And every update teaches the system the real running times.
 
+> **New: Fog Mode.** Changing trains in winter fog? RailPulse watches both trains, says how likely you are to miss the change and how sure it is, tells you when you need to decide, and ranks a Plan B. Try **Fog Mode → Judge Mode** in the app. Details, simulated data and evidence: [FOG_MODE.md](FOG_MODE.md).
+
 ## Elevator pitch
 Every day, millions of Indian Railways passengers wait without knowing when their train will really reach their station: a delay at Agra may ripple to Nagpur, or be won back where the timetable has spare time. The person who knows best is the crew on the train. **RailPulse gives the train manager a one-tap app** to record arrivals and departures and correct upcoming times. A **cascade engine** recalculates every later station instantly, including time the train can make up, and **passengers see it live, no account needed**. Every change is kept forever with who made it and why, which builds trust today and a dataset for predicting delays tomorrow.
 
