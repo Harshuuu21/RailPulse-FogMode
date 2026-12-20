@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import services
@@ -31,7 +31,8 @@ class EventIn(BaseModel):
 def my_runs(db: Session = Depends(get_db), user: User = Depends(operator_only), sandbox: str = Depends(sandbox_code)):
     """Journeys this operator runs in this demo (admins see all). Test-lab journeys come after the demo ones."""
     refresh_demo_if_stale(db, sandbox)
-    q = (select(TrainRun).where(TrainRun.status != "ARCHIVED", TrainRun.sandbox_code == sandbox)
+    q = (select(TrainRun).where(TrainRun.status != "ARCHIVED", TrainRun.sandbox_code == sandbox,
+                                or_(TrainRun.scenario.is_(None), ~TrainRun.scenario.like("fog:%")))   # Fog Lab drives those
          .options(selectinload(TrainRun.train), selectinload(TrainRun.operator))
          .order_by(TrainRun.scenario.like("lab:%"), TrainRun.scenario.like("guide:%"), TrainRun.train_number, TrainRun.id.desc()))
     if user.role == OPERATOR:
