@@ -301,3 +301,35 @@ class JourneyShareLink(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AlertContact(Base):
+    """Where a journey's notifications go outside the app: a phone number (SMS) or an email address.
+    The address is needed to deliver, so it is stored; the API only ever returns a masked form."""
+    __tablename__ = "alert_contacts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(8))                  # SMS | EMAIL
+    address: Mapped[str] = mapped_column(String(254))
+    masked: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), default="ACTIVE")  # ACTIVE | PENDING_CONFIRMATION | REMOVED
+    provider_ref: Mapped[str | None] = mapped_column(String(300), nullable=True)  # SNS subscription ARN
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AlertDelivery(Base):
+    """One attempt to send one alert to one contact. Unique per (alert, contact): re-evaluating can never
+    send the same notification twice. A test message has no alert."""
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (UniqueConstraint("alert_id", "contact_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("protected_journeys.id"), index=True)
+    alert_id: Mapped[int | None] = mapped_column(ForeignKey("journey_alerts.id"), nullable=True, index=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("alert_contacts.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(8))
+    provider: Mapped[str] = mapped_column(String(16))                # sns | log
+    status: Mapped[str] = mapped_column(String(12))                  # SENT | FAILED | SKIPPED
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
