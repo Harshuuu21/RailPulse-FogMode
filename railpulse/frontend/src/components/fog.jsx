@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, Bell, CircleCheck, CircleHelp, Clock, CloudFog, Hourglass, Info, MoonStar, Repeat, Route as RouteIcon,
-  ShieldAlert, ShieldCheck, Sparkles, TrainFront, TriangleAlert,
+  ShieldAlert, ShieldCheck, Sparkles, TrainFront, TriangleAlert, MessageSquare
 } from "lucide-react";
 import { hhmm, minutesBetween, usePoll } from "../lib";
 import { useAuth } from "../auth";
@@ -361,7 +361,7 @@ export function Assumptions({ v }) {
 }
 
 // ───────────── timeline ─────────────
-const KIND_ICON = { ASSESSMENT: RouteIcon, ALERT: Bell, ACTIVITY: CircleCheck, REPORT: TrainFront };
+const KIND_ICON = { ASSESSMENT: RouteIcon, ALERT: Bell, ACTIVITY: CircleCheck, REPORT: TrainFront, DELIVERY: MessageSquare };
 export function Timeline({ items }) {
   if (!items?.length) return <p className="text-sm text-slate-500">Nothing yet.</p>;
   return (
@@ -381,6 +381,8 @@ export function Timeline({ items }) {
             ) : it.type === "ALERT" ? (
               <div className="text-sm"><b>{it.title}</b>{!it.push && <span className="ml-1 text-xs text-slate-500">(in the centre, no notification)</span>}
                 <div className="text-slate-600">{it.text}</div></div>
+            ) : it.type === "DELIVERY" ? (
+              <div className={`text-sm ${it.status === "FAILED" ? "text-stop" : "text-slate-700"}`}>{it.text}</div>
             ) : <div className="text-sm text-slate-700">{it.text}</div>}
           </li>
         );
