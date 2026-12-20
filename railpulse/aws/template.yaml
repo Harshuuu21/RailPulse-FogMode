@@ -1,0 +1,103 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  RailPulse Fog Mode on AWS. API on AWS Lambda behind Amazon API Gateway (HTTP API); a journey monitor
+  run every minute by Amazon EventBridge Scheduler; SMS and email alerts through Amazon SNS.
+
+Parameters:
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: Postgres connection URL (Amazon RDS / Aurora, or Neon). Run scripts.init_db against it once.
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Secret for signing login tokens (at least 32 characters).
+  CorsOrigins:
+    Type: String
+    Default: "*"
+    Description: Comma-separated sites allowed to call the API (the frontend's address).
+  SmsDailyLimit:
+    Type: Number
+    Default: 20
+    Description: Most SMS one journey may send in 24 hours.
+  MonitorSchedule:
+    Type: String
+    Default: rate(1 minute)
+    Description: How often watched journeys are re-checked.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: ../backend
+    MemorySize: 1024
+    Timeout: 30
+    Environment:
+      Variables:
+        DATABASE_URL: !Ref DatabaseUrl
+        JWT_SECRET: !Ref JwtSecret
+        ENVIRONMENT: production
+        CORS_ORIGINS: !Ref CorsOrigins
+        NOTIFY_DRIVER: sns
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        SMS_DAILY_LIMIT: !Ref SmsDailyLimit
+
+Resources:
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: RailPulse
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: RailPulse API (FastAPI through Mangum)
+      Handler: app.aws_lambda.api_handler
+      Policies:
+        - Statement:
+            - Sid: SendSmsToPhoneNumbers
+              Effect: Allow
+              Action: sns:Publish
+              Resource: "*"
+            - Sid: EmailAlertsTopic
+              Effect: Allow
+              Action:
+                - sns:Subscribe
+                - sns:Unsubscribe
+              Resource:
+                - !Ref AlertsTopic
+                - !Sub "${AlertsTopic}:*"
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Re-checks every watched journey and sends new alerts
+      Handler: app.aws_lambda.monitor_handler
+      Timeout: 60
+      Policies:
+        - Statement:
+            - Sid: SendAlerts
+              Effect: Allow
+              Action: sns:Publish
+              Resource: "*"
+      Events:
+        EveryMinute:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: !Ref MonitorSchedule
+            Description: Re-check RailPulse journeys
+
+Outputs:
+  ApiUrl:
+    Description: Set the frontend's VITE_API_BASE to this address.
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlertsTopicArn:
+    Description: SNS topic for email alerts.
+    Value: !Ref AlertsTopic
