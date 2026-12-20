@@ -1,0 +1,197 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  RailPulse Fog Mode, deployable from the AWS console alone (no CLI): Amazon RDS for PostgreSQL,
+  AWS Secrets Manager (generated passwords), AWS Lambda (API + monitor + one-time DB setup),
+  Amazon API Gateway (HTTP API), Amazon EventBridge Scheduler and Amazon SNS.
+  Upload function.zip, layer-deps.zip and layer-db.zip to an S3 bucket first (see aws/README.md).
+
+Parameters:
+  ArtifactsBucket:
+    Type: String
+    Description: S3 bucket holding the function zip, layer-deps.zip and layer-db.zip.
+  FunctionKey:
+    Type: String
+    Default: function.zip
+    Description: S3 key of the code zip (app/ and the built website in static/). Use a new name to update the code.
+  CorsOrigins:
+    Type: String
+    Default: "*"
+    Description: Comma-separated sites allowed to call the API (the frontend's address).
+  SmsDailyLimit:
+    Type: Number
+    Default: 20
+    Description: Most SMS one journey may send in 24 hours.
+  MonitorSchedule:
+    Type: String
+    Default: rate(1 minute)
+    Description: How often watched journeys are re-checked.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 1024
+    Timeout: 30
+    CodeUri:
+      Bucket: !Ref ArtifactsBucket
+      Key: !Ref FunctionKey
+    Layers:
+      - !Ref DepsLayer
+      - !Ref DbDriverLayer
+    Environment:
+      Variables:
+        DATABASE_URL: !Sub "postgresql://railpulse:{{resolve:secretsmanager:${DbSecret}:SecretString:password}}@${Database.Endpoint.Address}:${Database.Endpoint.Port}/railpulse"
+        JWT_SECRET: !Sub "{{resolve:secretsmanager:${JwtSecret}:SecretString:value}}"
+        ENVIRONMENT: production
+        CORS_ORIGINS: !Ref CorsOrigins
+        NOTIFY_DRIVER: sns
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        SMS_DAILY_LIMIT: !Ref SmsDailyLimit
+        STATIC_DIR: /var/task/static
+
+Resources:
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: RailPulse database password (generated)
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"railpulse"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  JwtSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: RailPulse login-token signing secret (generated)
+      GenerateSecretString:
+        SecretStringTemplate: "{}"
+        GenerateStringKey: value
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: RailPulse Postgres (the Lambda functions run outside a VPC)
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: 0.0.0.0/0
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      StorageType: gp2
+      DBName: railpulse
+      MasterUsername: railpulse
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:password}}"
+      PubliclyAccessible: true
+      VPCSecurityGroups:
+        - !GetAtt DbSecurityGroup.GroupId
+      BackupRetentionPeriod: 0
+      MultiAZ: false
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: RailPulse
+
+  DepsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      Description: FastAPI, SQLAlchemy, Pydantic, Mangum and friends
+      ContentUri:
+        Bucket: !Ref ArtifactsBucket
+        Key: layer-deps.zip
+      CompatibleRuntimes: [python3.12]
+
+  DbDriverLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      Description: psycopg (PostgreSQL driver)
+      ContentUri:
+        Bucket: !Ref ArtifactsBucket
+        Key: layer-db.zip
+      CompatibleRuntimes: [python3.12]
+
+  InitFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: One-time database setup (tables, append-only guards, demo data)
+      Handler: app.aws_lambda.init_handler
+      Timeout: 300
+
+  DbInit:
+    Type: Custom::DbInit
+    Properties:
+      ServiceToken: !GetAtt InitFunction.Arn
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: DbInit
+    Properties:
+      Description: RailPulse API (FastAPI through Mangum)
+      Handler: app.aws_lambda.api_handler
+      Policies:
+        - Statement:
+            - Sid: SendSmsToPhoneNumbers
+              Effect: Allow
+              Action: sns:Publish
+              Resource: "*"
+            - Sid: EmailAlertsTopic
+              Effect: Allow
+              Action:
+                - sns:Subscribe
+                - sns:Unsubscribe
+              Resource:
+                - !Ref AlertsTopic
+                - !Sub "${AlertsTopic}:*"
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        Website:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: GET
+
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: DbInit
+    Properties:
+      Description: Re-checks every watched journey and sends new alerts
+      Handler: app.aws_lambda.monitor_handler
+      Timeout: 60
+      Policies:
+        - Statement:
+            - Sid: SendAlerts
+              Effect: Allow
+              Action: sns:Publish
+              Resource: "*"
+      Events:
+        EveryMinute:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: !Ref MonitorSchedule
+            Description: Re-check RailPulse journeys
+
+Outputs:
+  ApiUrl:
+    Description: The app (website and /api) lives at this address.
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlertsTopicArn:
+    Description: SNS topic for email alerts.
+    Value: !Ref AlertsTopic
+  DatabaseEndpoint:
+    Description: Amazon RDS PostgreSQL endpoint.
+    Value: !GetAtt Database.Endpoint.Address
