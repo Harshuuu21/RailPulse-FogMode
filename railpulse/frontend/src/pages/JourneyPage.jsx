@@ -1,7 +1,8 @@
 // One protected journey: what to do now, why, how sure we are, Plan B, and what happened so far.
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Bell, BellOff, History, LayoutDashboard, Link2, Repeat, Settings2, Square } from "lucide-react";
+import { Bell, BellOff, History, LayoutDashboard, Link2, MessageSquare, Repeat, Settings2, Square } from "lucide-react";
+import AlertContacts from "../components/AlertContacts";
 import { useAuth } from "../auth";
 import { hhmm, usePoll } from "../lib";
 import { BackLink, Card, ErrorNote, Eyebrow, Layout, Skeleton, Tabs, Toast } from "../components/ui";
@@ -110,11 +111,12 @@ export default function JourneyPage() {
           )}
           <Tabs className="mb-4" value={tab} onChange={setTab} tabs={[
             ["overview", "Overview", LayoutDashboard], ["planb", "Plan B", Repeat], ["trust", "Fog Score", Settings2],
-            ["timeline", "Timeline", History], ["settings", "My transfer", Settings2]]} />
+            ["timeline", "Timeline", History], ["alerts", "SMS & email", MessageSquare], ["settings", "My transfer", Settings2]]} />
           {tab === "overview" && <JourneyOverview v={v} onSwitch={onSwitch} busy={busy} />}
           {tab === "planb" && <PlanBList v={v} onSwitch={onSwitch} busy={busy} />}
           {tab === "trust" && <FogScoreCard v={v} />}
           {tab === "timeline" && (tl.data ? <Card><Timeline items={tl.data.items} /></Card> : <Skeleton rows={4} />)}
+          {tab === "alerts" && <AlertContacts journeyId={id} />}
           {tab === "settings" && <TransferSettings v={v} onSaved={(out) => { j.setData(out); setToast("Saved and recalculated."); setTimeout(() => setToast(null), 2500); }} />}
           <button onClick={() => navigate("/alerts")} className="mt-6 text-sm font-semibold text-rail underline">All notifications</button>
         </>
