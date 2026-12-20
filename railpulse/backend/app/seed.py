@@ -26,7 +26,7 @@ from .config import settings
 from .db import aware, utcnow
 from .engine import StopPlan, recompute, with_learned
 from .models import (ACTUAL, ADMIN, OPERATOR, OVERRIDE, PASSENGER, DemoRefresh, RouteStop, RunEvent, Sandbox,
-                     Station, Train, TrainRun, User)
+                     Station, StationTransferProfile, Train, TrainRun, User)
 from .security import hash_password
 from .services import AUTOPILOT_EMAIL, IST, apply_event, learned_for, plan_for, route_stops, write_revisions
 
@@ -49,6 +49,7 @@ STATIONS = {
     "BSP": ("Bilaspur Jn", "Bilaspur"), "JSG": ("Jharsuguda Jn", "Jharsuguda"), "ROU": ("Rourkela", "Rourkela"),
     "CKP": ("Chakradharpur", "Chakradharpur"), "TATA": ("Tatanagar Jn", "Jamshedpur"),
     "KGP": ("Kharagpur Jn", "Kharagpur"), "HWH": ("Howrah Jn", "Kolkata"),
+    "BZU": ("Betul", "Betul"), "BRD": ("Bhandara Road", "Bhandara"), "TMR": ("Tumsar Road", "Tumsar"),
 }
 
 # (code, arr_offset, dep_offset, fastest_run_from_previous, shortest_halt[, passengers_board])
@@ -83,7 +84,28 @@ ROUTES = {
         ("CKP", 1560, 1565, 85, 2, False),    # technical halt (crew change): no passengers board
         ("TATA", 1640, 1650, 68, 3), ("KGP", 1760, 1765, 100, 2), ("HWH", 1860, None, 85, 0),
     ],
+    # ── Fog Mode simulation trains. Numbers in the 098xx range and "(sim)" names: these are NOT real
+    #    services, they exist so the connection scenarios have a Train 1 and alternatives to compare.
+    ("09801", "Delhi–Nagpur Express (sim)"): [
+        ("NZM", None, 0, 0, 0), ("MTJ", 118, 120, 105, 1), ("AGC", 165, 170, 40, 2),
+        ("GWL", 250, 253, 72, 1), ("VGLJ", 315, 323, 55, 3), ("BPL", 545, 555, 200, 3),
+        ("ET", 640, 650, 75, 3), ("BZU", 760, 762, 98, 1), ("NGP", 900, None, 125, 0),
+    ],
+    ("09811", "Nagpur–Gondia Intercity (sim)"): [
+        ("NGP", None, 0, 0, 0), ("BRD", 55, 57, 48, 1), ("TMR", 85, 86, 25, 1), ("G", 125, None, 35, 0),
+    ],
+    ("09815", "Delhi–Gondia Fog Special (sim)"): [
+        ("NDLS", None, 0, 0, 0), ("AGC", 180, 185, 160, 2), ("VGLJ", 345, 355, 145, 3),
+        ("ET", 640, 650, 265, 3), ("NGP", 900, 915, 235, 3), ("G", 1040, None, 112, 0),
+    ],
+    ("09817", "Nagpur–Gondia Night Passenger (sim)"): [
+        ("NGP", None, 0, 0, 0), ("BRD", 65, 67, 50, 1), ("TMR", 100, 101, 28, 1), ("G", 150, None, 40, 0),
+    ],
 }
+NO_HISTORY = {"09817"}        # a brand-new service: the engine must cope with no learned figures
+
+# Transfer time at interchanges (simulated, not verified station data): typical, fastest, slowest minutes.
+TRANSFER_PROFILES = {"NGP": (12, 8, 20, 8), "G": (8, 5, 14, 5), "ET": (10, 6, 16, 7)}
 
 USERS = [
     ("admin@railpulse.demo", "Control Room Admin", ADMIN),
@@ -93,10 +115,13 @@ USERS = [
     ("op.shatabdi@railpulse.demo", "K. Verma (Train Manager, 12002)", OPERATOR),
     ("op.gitanjali@railpulse.demo", "P. Das (Train Manager, 12859)", OPERATOR),
     ("passenger@railpulse.demo", "Priya (Passenger)", PASSENGER),
+    ("op.fogsim@railpulse.demo", "Fog Lab crew (simulated trains)", OPERATOR),
 ]
 OPERATOR_FOR = {"12722": "op.dakshin@railpulse.demo", "12951": "op.rajdhani@railpulse.demo",
                 "12105": "op.vidarbha@railpulse.demo", "12002": "op.shatabdi@railpulse.demo",
-                "12859": "op.gitanjali@railpulse.demo"}
+                "12859": "op.gitanjali@railpulse.demo",
+                "09801": "op.fogsim@railpulse.demo", "09811": "op.fogsim@railpulse.demo",
+                "09815": "op.fogsim@railpulse.demo", "09817": "op.fogsim@railpulse.demo"}
 AUTOPILOT_NAME = "Auto crew (simulated)"
 
 
@@ -115,6 +140,11 @@ def seed_reference(db: Session) -> None:
     for email, name, role in USERS:
         if db.execute(select(User).where(User.email == email)).scalar_one_or_none() is None:
             db.add(User(email=email, name=name, role=role, password_hash=hash_password(DEMO_PASSWORD)))
+    db.flush()                                    # stations exist before profiles point at them
+    for code, (typical, lo, hi, platforms) in TRANSFER_PROFILES.items():
+        if db.get(StationTransferProfile, code) is None:
+            db.add(StationTransferProfile(station_code=code, transfer_min=typical, lo_min=lo, hi_min=hi,
+                                          platforms=platforms, source="simulation", verified=False))
     if db.execute(select(User).where(User.email == AUTOPILOT_EMAIL)).scalar_one_or_none() is None:
         # The simulated crew can't log in: its password is random and never stored anywhere.
         db.add(User(email=AUTOPILOT_EMAIL, name=AUTOPILOT_NAME, role=OPERATOR,
@@ -182,6 +212,8 @@ def seed_history(db: Session, now: datetime | None = None) -> None:
     engine learns from them exactly as it would from real crew reports."""
     now = (aware(now) or utcnow()).replace(second=0, microsecond=0)
     for (number, _name) in ROUTES:
+        if number in NO_HISTORY:
+            continue
         key = f"history2-{number}"
         if db.execute(select(DemoRefresh).where(DemoRefresh.replaces == key)).first():
             continue
