@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* RailPulse design tokens: Indian Railways navy, station-nameboard yellow, and signal-lamp colours
+   (green = on time, yellow = a little late, red = very late) used the same way on every screen. */
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Barlow Condensed", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --font-deva: "Noto Sans Devanagari", "IBM Plex Sans", sans-serif;
+
+  --color-rail: #0b3d91;
+  --color-rail-deep: #072a66;
+  --color-rail-ink: #051c45;
+  --color-rail-soft: #eaf0fa;
+  --color-board: #ffd200;
+  --color-board-deep: #e6b800;
+  --color-paper: #f4f6f9;
+  --color-ink: #111827;
+
+  --color-go: #0f7a43;
+  --color-go-soft: #e4f5ec;
+  --color-caution: #9a5b00;
+  --color-caution-soft: #fff3d6;
+  --color-stop: #b42318;
+  --color-stop-soft: #fde9e7;
+  --color-early: #0b6a94;
+  --color-early-soft: #e3f3fa;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-lift: 0 10px 30px -12px rgb(11 61 145 / 0.35);
+}
+
+:root { color-scheme: light; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.time { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+:focus-visible { outline: 3px solid #ffd200; outline-offset: 2px; border-radius: 6px; }
+
+/* Track sleepers under the header: a quiet railway signature, not decoration for its own sake. */
+.sleepers {
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.16) 0 2px, transparent 2px 14px);
+}
+@keyframes rp-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+.live-dot { animation: rp-pulse 1.6s ease-in-out infinite; }
+@keyframes rp-sheet { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+.sheet-in { animation: rp-sheet .18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .live-dot, .sheet-in { animation: none; }
+  * { transition: none !important; }
+}
+
+/* Guided demo: the thing to tap next glows yellow. */
+@keyframes guide-glow {
+  0%, 100% { box-shadow: 0 0 0 3px #ffd200, 0 0 0 7px rgb(255 210 0 / 0.25); }
+  50% { box-shadow: 0 0 0 3px #ffd200, 0 0 0 12px rgb(255 210 0 / 0.05); }
+}
+.guide-hl { animation: guide-glow 1.4s ease-in-out infinite; position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .guide-hl { animation: none; box-shadow: 0 0 0 4px #ffd200; } }
