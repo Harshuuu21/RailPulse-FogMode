@@ -70,8 +70,12 @@ export class ApiError extends Error {
   }
 }
 
+// Empty = same site (Vite proxy locally, Vercel in production). Set VITE_API_BASE to call the API on
+// AWS API Gateway when the frontend is hosted elsewhere.
+export const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+
 export async function api(path, { method = "GET", body, token } = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     method,
     headers: {
       "Content-Type": "application/json",
