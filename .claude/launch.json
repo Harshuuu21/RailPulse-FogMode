@@ -1,0 +1,38 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "railpulse-api",
+      "runtimeExecutable": "railpulse/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--port",
+        "8000",
+        "--app-dir",
+        "railpulse/backend"
+      ],
+      "env": {
+        "DATABASE_URL": "sqlite:///./railpulse/backend/railpulse.db"
+      },
+      "port": 8000
+    },
+    {
+      "name": "railpulse-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "railpulse/frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "env": {},
+      "port": 5173
+    }
+  ]
+}
