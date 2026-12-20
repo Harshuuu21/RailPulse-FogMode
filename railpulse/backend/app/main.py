@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import SessionLocal, create_schema, engine
-from .routers import admin, auth, demo, operator, passenger
+from .routers import admin, auth, demo, fog, operator, passenger
 
 
 @asynccontextmanager
@@ -35,7 +35,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, passenger.router, operator.router, admin.router, demo.router):
+for r in (auth.router, passenger.router, operator.router, admin.router, demo.router, fog.router):
     app.include_router(r)
 
 
